@@ -1,0 +1,266 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>AAPSTA AI Chat (Secure)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    body{margin:0;font-family:sans-serif;background:#0f172a;color:white}
+    header{padding:10px;text-align:center;background:#020617}
+    #chat{max-width:700px;margin:auto;padding:10px;overflow-y:auto;max-height:400px;}
+    .user{background:#2563eb;margin:5px;padding:8px;border-radius:8px;text-align:right}
+    .bot{background:#1e293b;margin:5px;padding:8px;border-radius:8px}
+    input{width:75%;padding:10px;border:none;border-radius:5px;margin:2px}
+    button{padding:10px;border:none;border-radius:5px;background:#22c55e;margin:2px;cursor:pointer}
+    #ads{background:#020617;padding:10px;text-align:center;margin:10px}
+    #upgrade,#loginSection{background:#f97316;padding:10px;text-align:center;cursor:pointer;margin:5px;border-radius:5px}
+    #loginSection input{width:60%;margin:2px}
+    .muted { opacity: 0.85; font-size: 0.95em; }
+  </style>
+</head>
+<body>
+<header>
+  <h2>🇧🇩 AAPSTA AI Chat</h2>
+  <p id="limitText" class="muted"></p>
+</header>
+
+<div id="ads"><b>Advertisement</b></div>
+
+<div id="chat" role="log" aria-live="polite"></div>
+
+<div style="text-align:center">
+  <input id="msg" placeholder="প্রশ্ন লিখুন..." aria-label="message input">
+  <button id="sendBtn">Send</button>
+</div>
+
+<div style="text-align:center; margin-top:5px;">
+  <button id="downloadBtn">💾 Download Chat</button>
+</div>
+
+<div id="upgrade" onclick="openUpgrade()">🚀 Upgrade to PRO</div>
+
+<div id="loginSection">
+  <h3>Login / Register</h3>
+  <input id="email" placeholder="Email" type="email" required>
+  <input id="password" placeholder="Password" type="password" required>
+  <button id="registerBtn">Register</button>
+  <button id="loginBtn">Login</button>
+  <button id="logoutBtn">Logout</button>
+  <div id="authMsg" class="muted"></div>
+</div>
+
+<input id="code" placeholder="Enter PRO Code">
+<button id="unlockBtn">Unlock PRO</button>
+
+<script>
+const API_BASE = ""; // leave empty if server served from same origin
+
+let limit = Number(localStorage.getItem("limit") || 20);
+let pro = localStorage.getItem("pro") === "yes";
+
+const chatEl = document.getElementById("chat");
+const limitText = document.getElementById("limitText");
+const msgInput = document.getElementById("msg");
+const sendBtn = document.getElementById("sendBtn");
+const downloadBtn = document.getElementById("downloadBtn");
+const registerBtn = document.getElementById("registerBtn");
+const loginBtn = document.getElementById("loginBtn");
+const logoutBtn = document.getElementById("logoutBtn");
+const unlockBtn = document.getElementById("unlockBtn");
+const authMsg = document.getElementById("authMsg");
+
+function updateLimitText(){
+  limitText.textContent = pro ? "PRO USER" : "Free limit (local): " + (isFinite(limit) ? limit : "∞");
+}
+updateLimitText();
+
+function appendMessage(kind, text){
+  const div = document.createElement("div");
+  div.className = kind === 'user' ? 'user' : 'bot';
+  div.textContent = text;
+  chatEl.appendChild(div);
+  div.scrollIntoView({behavior: 'smooth', block: 'end'});
+}
+
+function setBusy(busy){
+  [sendBtn, registerBtn, loginBtn, logoutBtn, unlockBtn].forEach(b => b.disabled = busy);
+  msgInput.disabled = busy;
+}
+
+async function send(){
+  const m = msgInput.value.trim();
+  if (!m) return;
+  appendMessage('user', m);
+  msgInput.value = "";
+
+  setBusy(true);
+  try {
+    const res = await fetch(API_BASE + '/api/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ message: m })
+    });
+    if (res.status === 401) {
+      appendMessage('bot', 'Please login to use the chat.');
+      return;
+    }
+    if (!res.ok) {
+      const body = await res.json().catch(()=>({message:res.statusText}));
+      appendMessage('bot', 'Error: ' + (body.message || res.statusText));
+      return;
+    }
+    const data = await res.json();
+    appendMessage('bot', data.reply || '(no reply)');
+    if (!pro && isFinite(limit)) {
+      limit = Math.max(0, limit - 1);
+      localStorage.setItem("limit", limit);
+      updateLimitText();
+    }
+  } catch (err) {
+    appendMessage('bot', 'Network error: ' + err.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function downloadChat(){
+  let chatContent = "";
+  chatEl.querySelectorAll("div").forEach(div => {
+    chatContent += div.textContent + "\n";
+  });
+  const blob = new Blob([chatContent], {type: "text/plain"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "AAPSTA_AI_Chat.txt";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function openUpgrade(){
+  alert(
+    "PRO Upgrade Steps:\n"+
+    "1. bKash/Nagad payment করুন\n"+
+    "2. Reference পাঠান\n"+
+    "3. PRO code পাবেন\n"+
+    "4. Code দিয়ে Unlock PRO (server validated)"
+  );
+}
+
+async function unlock(){
+  const code = document.getElementById("code").value.trim();
+  if (!code) return alert("Enter code");
+  setBusy(true);
+  try {
+    const res = await fetch(API_BASE + '/api/unlock', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      credentials: 'include',
+      body: JSON.stringify({ code })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      pro = true;
+      localStorage.setItem("pro", "yes");
+      updateLimitText();
+      alert("PRO Activated 🎉");
+    } else {
+      alert("Invalid code or not authorized");
+    }
+  } catch (err) {
+    alert("Network error: " + err.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function register(){
+  const email = document.getElementById("email").value.trim();
+  const password = document.getElementById("password").value;
+  if (!email || !password) return alert("Email & password required");
+  setBusy(true);
+  try {
+    const res = await fetch(API_BASE + '/api/register', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ email, password })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      authMsg.textContent = 'Registered. Please log in.';
+    } else {
+      authMsg.textContent = data.message || 'Registration failed';
+    }
+  } catch (err) {
+    authMsg.textContent = 'Network error: ' + err.message;
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function login(){
+  const email = document.getElementById("email").value.trim();
+  const password = document.getElementById("password").value;
+  if (!email || !password) return alert("Email & password required");
+  setBusy(true);
+  try {
+    const res = await fetch(API_BASE + '/api/login', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      credentials: 'include',
+      body: JSON.stringify({ email, password })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      authMsg.textContent = 'Login success';
+      const meRes = await fetch(API_BASE + '/api/me', { credentials: 'include' });
+      if (meRes.ok) {
+        const me = await meRes.json();
+        if (me && me.pro) {
+          pro = true;
+          localStorage.setItem("pro", "yes");
+          updateLimitText();
+        }
+      }
+    } else {
+      authMsg.textContent = data.message || 'Login failed';
+    }
+  } catch (err) {
+    authMsg.textContent = 'Network error: ' + err.message;
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function logout(){
+  setBusy(true);
+  try {
+    await fetch(API_BASE + '/api/logout', { method: 'POST', credentials: 'include' });
+    localStorage.removeItem('pro');
+    pro = false;
+    updateLimitText();
+    authMsg.textContent = 'Logged out';
+  } catch (err) {
+    authMsg.textContent = 'Network error: ' + err.message;
+  } finally {
+    setBusy(false);
+  }
+}
+
+sendBtn.addEventListener('click', send);
+downloadBtn.addEventListener('click', downloadChat);
+registerBtn.addEventListener('click', register);
+loginBtn.addEventListener('click', login);
+logoutBtn.addEventListener('click', logout);
+unlockBtn.addEventListener('click', unlock);
+
+msgInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    send();
+  }
+});
+</script>
+</body>
+</html>
